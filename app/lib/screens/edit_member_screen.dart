@@ -40,7 +40,10 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
   bool isLoading = false;
   String? _error;
 
-  String status = 'active';
+  /// 'auto' stands for Active/Expired, which follow the expiry date and are
+  /// not chosen by hand.
+  late String status;
+  late final String _initialStatus;
   List<Plan> plans = [];
   bool _loadingPlans = true;
   int? selectedPlanId;
@@ -53,7 +56,10 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
     lastNameController = TextEditingController(text: widget.member.lastName);
     phoneController = TextEditingController(text: widget.member.phone);
 
-    status = widget.member.status;
+    status = _initialStatus = switch (widget.member.status) {
+      'active' || 'expired' => 'auto',
+      final other => other,
+    };
     selectedPlanId = widget.member.membershipPlanId;
 
     _loadPlans();
@@ -85,7 +91,10 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
         firstName: firstNameController.text.trim(),
         lastName: lastNameController.text.trim(),
         phone: phoneController.text.trim(),
-        status: status,
+        // The server turns 'active' into 'expired' if the date has passed.
+        status: status == _initialStatus
+            ? null
+            : (status == 'auto' ? 'active' : status),
         membershipPlanId: selectedPlanId,
       );
 
@@ -212,23 +221,43 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
 
                   AppSpacing.gapMd,
 
-                  DropdownButtonFormField<String>(
-                    initialValue: status,
-                    decoration: const InputDecoration(labelText: 'Status'),
-                    items: const [
-                      DropdownMenuItem(value: 'active', child: Text('Active')),
-                      DropdownMenuItem(
-                        value: 'expired',
-                        child: Text('Expired'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'inactive',
-                        child: Text('Inactive'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) setState(() => status = value);
-                    },
+                  // Frozen and terminated are set and cleared by their own
+                  // actions on the member's page.
+                  if (_initialStatus != 'frozen' &&
+                      _initialStatus != 'terminated') ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: status,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Status'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'auto',
+                          child: Text('Active / Expired (by expiry date)'),
+                        ),
+                        const DropdownMenuItem(
+                          value: 'inactive',
+                          child: Text('Inactive'),
+                        ),
+                        if (_initialStatus == 'churned')
+                          const DropdownMenuItem(
+                            value: 'churned',
+                            child: Text('Churned'),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => status = value);
+                      },
+                    ),
+                    AppSpacing.gapSm,
+                  ],
+
+                  const Text(
+                    'Editing does not change the expiry date. To extend a '
+                    'membership, use Renew.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
 
                   if (_error != null) ...[

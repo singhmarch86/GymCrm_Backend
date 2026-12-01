@@ -28,6 +28,19 @@ class MemberService {
     return membersJson.map((e) => Member.fromJson(e)).toList();
   }
 
+  Future<Member> getMember(int memberId) async {
+    final headers = await _authHeaders();
+
+    final response = await guardRequest(
+      () => http.get(
+        Uri.parse('$baseUrl/api/v1/members/$memberId'),
+        headers: headers,
+      ),
+    );
+
+    return Member.fromJson(unwrapJson(response)['data']);
+  }
+
   /// Searches members by name or phone. Used by the transfer dialog to find a
   /// receiving member without listing everyone.
   Future<List<Member>> searchMembers(String query) async {
@@ -96,7 +109,7 @@ class MemberService {
     required String firstName,
     required String lastName,
     required String phone,
-    required String status,
+    String? status,
     int? membershipPlanId,
   }) async {
     final headers = await _authHeaders();
@@ -109,7 +122,9 @@ class MemberService {
           'first_name': firstName,
           'last_name': lastName,
           'phone': phone,
-          'status': status,
+          // Omitted unless somebody changed it, so an edit to a phone number
+          // never rewrites a status.
+          if (status != null) 'status': status,
           'membership_plan_id': membershipPlanId,
         }),
       ),

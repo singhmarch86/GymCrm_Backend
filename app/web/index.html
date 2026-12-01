@@ -42,6 +42,43 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!--
+    Shown until Flutter paints its first frame. Without it the page is plain
+    white for as long as the app takes to download, which on a slow connection
+    looks like a broken site. Plain HTML, and the only extra file is the icon.
+  -->
+  <div id="boot" role="status" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#FFF8F6;color:#111827;font-family:system-ui,sans-serif">
+    <img src="icons/Icon-192.png" alt="" width="96" height="96">
+    <div style="font-size:22px;font-weight:700">MOKA <span style="color:#EA580C">CRM</span></div>
+    <div id="boot-msg">Loading&hellip;</div>
+    <button id="boot-retry" type="button" onclick="location.reload()" style="display:none;border:0;border-radius:10px;background:#EA580C;color:#fff;padding:10px 22px;font-size:15px">Try again</button>
+  </div>
+  <script>
+    (function () {
+      function stuck(text) {
+        var m = document.getElementById('boot-msg');
+        if (!m) return;
+        m.textContent = text;
+        document.getElementById('boot-retry').style.display = 'inline-block';
+      }
+      var slow = setTimeout(function () {
+        stuck('Still loading. Your connection looks slow; you can wait or try again.');
+      }, 20000);
+      window.addEventListener('flutter-first-frame', function () {
+        clearTimeout(slow);
+        var b = document.getElementById('boot');
+        if (b) b.remove();
+      });
+      // A file that fails to download fires "error" on its own element, which
+      // only a capturing listener sees.
+      window.addEventListener('error', function (e) {
+        if (e.target && e.target.tagName === 'SCRIPT') {
+          clearTimeout(slow);
+          stuck('Could not load the app. Check your connection and try again.');
+        }
+      }, true);
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

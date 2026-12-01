@@ -5,6 +5,7 @@ import '../features/invoices/member_invoices_section.dart';
 import '../features/ptfeedback/member_feedback_section.dart';
 import '../features/ptfeedback/member_pt_report_section.dart';
 import '../features/recognition/member_recognition_section.dart';
+import '../features/renewals/renew_dialog.dart';
 import '../features/wallet/member_wallet_section.dart';
 import '../features/lifecycle/freeze_dialog.dart';
 import '../features/lifecycle/lifecycle_shared.dart' show formatDate;
@@ -14,8 +15,10 @@ import '../features/lifecycle/transfer_dialog.dart';
 import '../features/lifecycle/upgrade_dialog.dart';
 import '../models/lifecycle_event.dart';
 import '../models/member.dart';
+import '../models/renewal_due.dart';
 import '../services/entitlements_service.dart';
 import '../services/lifecycle_service.dart';
+import '../services/member_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_spacing.dart' show AppSpacing;
 import '../widgets/status_chip.dart';
@@ -27,8 +30,8 @@ import '../widgets/status_chip.dart';
 ///                   dialog after this page has fully closed
 ///   - `'delete'`  — user tapped Delete Member; caller should confirm and
 ///                   delete after this page has fully closed
-///   - `'changed'` — a lifecycle operation (freeze/upgrade/transfer/terminate)
-///                   ran inside this panel; caller should refresh its list
+///   - `'changed'` — a renewal or lifecycle operation (freeze/upgrade/transfer/
+///                   terminate) ran inside this panel; caller should refresh
 ///   - `null`      — nothing changed
 ///
 /// This was previously a custom slide-in side panel (via showGeneralDialog),
@@ -64,6 +67,9 @@ class _MemberDetailPanelState extends State<MemberDetailPanel> {
   late String _status;
   late DateTime? _expiryDate;
   String? _planName;
+  // The member as last read from the server, so a second renewal previews from
+  // the new expiry rather than the one this page opened with.
+  late Member _current;
   DateTime? _frozenFrom;
   DateTime? _frozenUntil;
 
@@ -73,6 +79,7 @@ class _MemberDetailPanelState extends State<MemberDetailPanel> {
   @override
   void initState() {
     super.initState();
+    _current = widget.member;
     _status = widget.member.status;
     _expiryDate = widget.member.expiryDate != null
         ? DateTime.tryParse(widget.member.expiryDate!)
@@ -87,6 +94,23 @@ class _MemberDetailPanelState extends State<MemberDetailPanel> {
       _planName = r.planName ?? _planName;
       _frozenFrom = r.frozenFrom;
       _frozenUntil = r.frozenUntil;
+      // Carried into _current so a renewal straight after a plan change or
+      // transfer starts from the right expiry.
+      _current = Member(
+        id: _current.id,
+        firstName: _current.firstName,
+        lastName: _current.lastName,
+        phone: _current.phone,
+        status: r.status,
+        membershipPlanId: _current.membershipPlanId,
+        membershipPlanName: _planName,
+        email: _current.email,
+        gender: _current.gender,
+        address: _current.address,
+        startDate: _current.startDate,
+        expiryDate: r.expiryDate?.toIso8601String(),
+        lastVisitAt: _current.lastVisitAt,
+      );
       _timelineToken++;
       _changed = true;
     });
@@ -97,6 +121,31 @@ class _MemberDetailPanelState extends State<MemberDetailPanel> {
 
   String get _memberName =>
       '${widget.member.firstName} ${widget.member.lastName}';
+
+  Future<void> _renew() async {
+    final renewed = await showRenewDialog(
+      context,
+      renewal: RenewalDue.forMember(_current),
+    );
+    if (renewed != true || !mounted) return;
+
+    try {
+      final fresh = await MemberService().getMember(widget.member.id);
+      if (!mounted) return;
+      setState(() {
+        _current = fresh;
+        _status = fresh.status;
+        _expiryDate = DateTime.tryParse(fresh.expiryDate ?? '');
+        _planName = fresh.membershipPlanName ?? _planName;
+        _timelineToken++;
+        _changed = true;
+      });
+    } catch (_) {
+      // The renewal is saved; only the re-read failed. Close rather than leave
+      // the old expiry on screen inviting a second payment.
+      if (mounted) Navigator.pop(context, 'changed');
+    }
+  }
 
   Future<void> _freeze() async {
     final result = await showFreezeDialog(
@@ -201,6 +250,19 @@ class _MemberDetailPanelState extends State<MemberDetailPanel> {
                         ),
                     ],
                   ),
+                ),
+              ),
+
+              AppSpacing.gapXl,
+
+              // The only action here that moves the expiry date forward by
+              // taking money, so it leads.
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.autorenew_rounded),
+                  label: const Text('Renew membership'),
+                  onPressed: _isFrozen ? null : _renew,
                 ),
               ),
 

@@ -1,3 +1,5 @@
+import 'member.dart';
+
 /// A member due for renewal, as returned by GET /api/v1/members/renewals.
 ///
 /// Mirrors the backend's RenewalDueResponse (internal/members/dto.go):
@@ -26,6 +28,22 @@ class RenewalDue {
     required this.daysRemaining,
     required this.status,
   });
+
+  /// For renewing straight from the member list or a member's own page, which
+  /// hold a [Member] rather than a row from the renewals endpoint.
+  factory RenewalDue.forMember(Member member) {
+    return RenewalDue(
+      id: member.id,
+      memberName: '${member.firstName} ${member.lastName}'.trim(),
+      phone: member.phone,
+      planId: member.membershipPlanId,
+      planName: member.membershipPlanName,
+      expiryDate: member.expiryDate,
+      // The renew dialog reads neither of these.
+      daysRemaining: 0,
+      status: '',
+    );
+  }
 
   factory RenewalDue.fromJson(Map<String, dynamic> json) {
     return RenewalDue(

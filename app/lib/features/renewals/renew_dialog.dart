@@ -74,6 +74,10 @@ class _RenewDialogState extends State<RenewDialog> {
         plans = data;
         loadingPlans = false;
 
+        // A retired plan cannot be renewed onto, and the dropdown cannot show
+        // a value it has no item for.
+        if (!plans.any((p) => p.id == selectedPlanId)) selectedPlanId = null;
+
         // Pre-fill amount from the current/selected plan price, if known.
         final current = plans.where((p) => p.id == selectedPlanId);
         if (current.isNotEmpty) {
@@ -124,13 +128,21 @@ class _RenewDialogState extends State<RenewDialog> {
     return match.isEmpty ? null : match.first;
   }
 
-  /// Auto-calculated end date — start_date + plan.duration_days.
-  /// This is a preview only; the backend is the source of truth for the
-  /// actual calculation (max(current_expiry, today) + duration_days).
+  /// Preview of the new expiry, mirroring the backend, which remains the source
+  /// of truth: max(current expiry, today) + the plan's duration. The payment
+  /// date does not move it.
   DateTime? get previewEndDate {
     final plan = selectedPlan;
     if (plan == null) return null;
-    return startDate.add(Duration(days: plan.durationDays));
+
+    final now = DateTime.now();
+    var base = DateTime(now.year, now.month, now.day);
+    final current = DateTime.tryParse(widget.renewal.expiryDate ?? '');
+    if (current != null) {
+      final day = DateTime(current.year, current.month, current.day);
+      if (day.isAfter(base)) base = day;
+    }
+    return DateTime(base.year, base.month, base.day + plan.durationDays);
   }
 
   String formatDate(DateTime d) {
@@ -274,7 +286,7 @@ class _RenewDialogState extends State<RenewDialog> {
                     onTap: pickStartDate,
                     child: InputDecorator(
                       decoration: const InputDecoration(
-                        labelText: "Start Date",
+                        labelText: "Payment Date",
                       ),
                       child: Text(formatDate(startDate)),
                     ),

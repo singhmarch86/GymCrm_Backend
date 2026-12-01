@@ -141,6 +141,9 @@ func main() {
 	membersSvc := members.NewService(membersRepo, renewalsSvc)
 	membersHandler := members.NewHandler(membersSvc)
 
+	// Moves members between Active and Expired as their expiry dates pass.
+	go membersRepo.RunExpiryStatusSync(context.Background(), 15*time.Minute)
+
 	attendanceRepo := attendance.NewRepository(db)
 	attendanceSvc := attendance.NewService(attendanceRepo)
 	attendanceHandler := attendance.NewHandler(attendanceSvc)

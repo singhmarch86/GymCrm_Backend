@@ -92,6 +92,16 @@ func (s *Service) CreateMember(ctx context.Context, req CreateMemberRequest) (*M
 		return nil, fmt.Errorf("create member: %w", err)
 	}
 
+	// A back-dated member can be added already lapsed.
+	if member.ExpiryDate != nil {
+		if err := s.repo.syncExpiryStatus(ctx, member.ID); err != nil {
+			return nil, fmt.Errorf("create member: sync status: %w", err)
+		}
+		if member, err = s.repo.FindByID(ctx, member.ID); err != nil || member == nil {
+			return nil, fmt.Errorf("create member: re-fetch: %w", err)
+		}
+	}
+
 	planName := ""
 	if member.MembershipPlanID != nil {
 		planName, _ = s.repo.FindPlanNameByID(ctx, *member.MembershipPlanID)
@@ -240,6 +250,9 @@ func (s *Service) UpdateMember(ctx context.Context, id int64, req UpdateMemberRe
 
 	if err := s.repo.Update(ctx, id, updates); err != nil {
 		return nil, fmt.Errorf("update member: %w", err)
+	}
+	if err := s.repo.syncExpiryStatus(ctx, id); err != nil {
+		return nil, fmt.Errorf("update member: sync status: %w", err)
 	}
 
 	updated, err := s.repo.FindByID(ctx, id)

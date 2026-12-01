@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/member.dart';
+import '../../models/renewal_due.dart';
 import '../../screens/add_member_screen.dart';
 import '../../screens/edit_member_screen.dart';
 import '../../screens/member_detail_screen.dart';
@@ -9,6 +10,8 @@ import '../../services/member_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/empty_state.dart';
 
+import '../payments/collect_payment_dialog.dart';
+import '../renewals/renew_dialog.dart';
 import 'member_card.dart';
 import 'member_table.dart';
 
@@ -79,11 +82,11 @@ class _MemberListState extends State<MemberList> {
       widget.onMemberChanged?.call();
       await widget.onRefresh();
     } else if (action == 'edit') {
-      final result = await showEditMemberDialog(context, member);
-      if (result == true) {
-        widget.onMemberChanged?.call();
-        await widget.onRefresh();
-      }
+      await showEditMemberDialog(context, member);
+      // Refresh even if the edit was cancelled: the page may have renewed or
+      // changed the membership before Edit was pressed.
+      widget.onMemberChanged?.call();
+      await widget.onRefresh();
     } else if (action == 'delete') {
       final confirm = await showDialog<bool>(
         context: context,
@@ -109,7 +112,11 @@ class _MemberListState extends State<MemberList> {
           ],
         ),
       );
-      if (confirm != true) return;
+      if (confirm != true) {
+        // As for edit: the list may already be behind.
+        await widget.onRefresh();
+        return;
+      }
       if (!context.mounted) return;
 
       try {
@@ -130,6 +137,47 @@ class _MemberListState extends State<MemberList> {
         );
       }
     }
+  }
+
+  Future<void> _renew(BuildContext context, Member member) => _takePayment(
+    context,
+    member,
+    () => showRenewDialog(context, renewal: RenewalDue.forMember(member)),
+  );
+
+  Future<void> _collectPayment(BuildContext context, Member member) =>
+      _takePayment(
+        context,
+        member,
+        () => showCollectPaymentDialog(context, member: member),
+      );
+
+  /// Both dialogs record a payment and extend the membership in one step.
+  Future<void> _takePayment(
+    BuildContext context,
+    Member member,
+    Future<bool?> Function() dialog,
+  ) async {
+    final name = '${member.firstName} ${member.lastName}'.trim();
+    final messenger = ScaffoldMessenger.of(context);
+
+    // Taking a payment marks a member active, which would leave a half-ended
+    // freeze behind.
+    if (member.status == 'frozen') {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text("$name's membership is frozen. End the freeze first."),
+        ),
+      );
+      return;
+    }
+
+    if (await dialog() != true || !mounted) return;
+    messenger.showSnackBar(
+      SnackBar(content: Text("$name's membership renewed")),
+    );
+    widget.onMemberChanged?.call();
+    await widget.onRefresh();
   }
 
   Future<void> _addMember(BuildContext context) async {
@@ -164,8 +212,8 @@ class _MemberListState extends State<MemberList> {
         child: MemberTable(
           members: _sorted,
           onTap: (m) => _openDetail(context, m),
-          onCollectPayment: (m) => _openDetail(context, m),
-          onRenew: (m) => _openDetail(context, m),
+          onCollectPayment: (m) => _collectPayment(context, m),
+          onRenew: (m) => _renew(context, m),
           sortKey: _sortKey,
           sortAscending: _sortAsc,
           onSort: _onSort,

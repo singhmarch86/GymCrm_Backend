@@ -159,7 +159,8 @@ func (r *Repository) TrainingAfterExpiry(ctx context.Context) ([]leakRow, error)
 	return rows, err
 }
 
-// UnpaidMemberships finds active members with no payment recorded at all.
+// UnpaidMemberships finds current or lapsed members with no payment recorded at
+// all.
 //
 // "At all" is the point: a member with a pending due is already in the
 // collections queue and is being chased. This finds the ones where nothing was
@@ -189,7 +190,7 @@ func (r *Repository) UnpaidMemberships(ctx context.Context) ([]leakRow, error) {
 		  LEFT JOIN membership_plans pl ON pl.id = m.membership_plan_id
 		 WHERE m.gym_id = @gym
 		   AND m.deleted_at IS NULL
-		   AND m.status = 'active'
+		   AND m.status IN ('active', 'expired')
 		   AND m.join_date < CURRENT_DATE
 		   AND NOT EXISTS (
 		       SELECT 1 FROM payments p WHERE p.member_id = m.id
